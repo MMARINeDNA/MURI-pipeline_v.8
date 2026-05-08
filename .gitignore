@@ -1,0 +1,179 @@
+# =============================================================================
+# .gitignore for marine genetics research projects
+# =============================================================================
+# Drop this in each project root (mosaic-manuscript/, calibaits-phyloseq/,
+# esv-family-tree/, regatta/). Trim the sections that don't apply.
+
+# -----------------------------------------------------------------------------
+# Claude Code
+# -----------------------------------------------------------------------------
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/projects/
+
+# -----------------------------------------------------------------------------
+# macOS
+# -----------------------------------------------------------------------------
+.DS_Store
+._*
+.AppleDouble
+.LSOverride
+Icon?
+
+# iCloud cloud-only stubs (in case anything strays under iCloud sync later)
+*.icloud
+
+# -----------------------------------------------------------------------------
+# Secrets and credentials — never commit
+# -----------------------------------------------------------------------------
+.Renviron
+.env
+.env.local
+*.key
+*.pem
+secrets/
+
+# -----------------------------------------------------------------------------
+# Data — code goes in Git, data does not
+# -----------------------------------------------------------------------------
+# Raw inputs are typically large and re-downloadable; track provenance in
+# a README, not in Git.
+data/raw/
+data/external/
+
+# Intermediate files from pipelines (regenerable)
+data/processed/*.rds
+data/processed/*.csv
+data/processed/*.tsv
+data/processed/*.parquet
+data/processed/*.feather
+
+# Allow small reference CSVs and metadata to be tracked by exception
+!data/processed/sample_metadata.csv
+!data/processed/README.md
+
+# Cache directories from API tools (REGATTA, IUCN, OBIS, GBIF, NCBI)
+cache/
+*.cache
+
+# -----------------------------------------------------------------------------
+# Figures — final manuscript figures only; intermediate iteration is local
+# -----------------------------------------------------------------------------
+figures/*.pdf
+figures/*.png
+figures/*.svg
+figures/scratch/
+# Allow specific final figures to be tracked when ready:
+# !figures/figure1_final.pdf
+
+# -----------------------------------------------------------------------------
+# R
+# -----------------------------------------------------------------------------
+.Rhistory
+.Rapp.history
+.RData
+.Rproj.user/
+*.Rproj
+*-Ex.R
+.httr-oauth
+
+# Knitr / RMarkdown / Quarto
+*.html
+*.utf8.md
+*.knit.md
+*_files/
+*_cache/
+.quarto/
+
+# Renv (uncomment if you adopt renv)
+# renv/library/
+# renv/python/
+# renv/staging/
+
+# -----------------------------------------------------------------------------
+# Python
+# -----------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# -----------------------------------------------------------------------------
+# Conda / Mamba
+# -----------------------------------------------------------------------------
+.conda/
+
+# -----------------------------------------------------------------------------
+# SLURM job artifacts (esv-family-tree, calibaits-phyloseq)
+# -----------------------------------------------------------------------------
+slurm/logs/
+slurm_logs/
+*.out
+*.err
+slurm-*.out
+
+# -----------------------------------------------------------------------------
+# Bioinformatics — large genomic / alignment artifacts
+# -----------------------------------------------------------------------------
+# Reference databases (rebuild from source, do not commit)
+*.fasta
+*.fa
+*.fna
+*.fastq
+*.fastq.gz
+*.fq.gz
+*.bam
+*.sam
+*.cram
+*.bai
+*.vcf
+*.vcf.gz
+*.h5
+
+# Allow small reference FASTAs to be tracked by exception:
+# !refs/calibaits_panel.fasta
+
+# BLAST / Kraken2 / classifier indexes
+*.nhr
+*.nin
+*.nsq
+*.k2d
+
+# Phyloseq objects (regenerable)
+*.rds
+
+# Allow small final phyloseq exports to be tracked by exception:
+# !data/processed/ps_final.rds
+
+# -----------------------------------------------------------------------------
+# Manuscripts — track sources, not derived files
+# -----------------------------------------------------------------------------
+manuscripts/*.aux
+manuscripts/*.log
+manuscripts/*.bbl
+manuscripts/*.blg
+manuscripts/*.synctex.gz
+manuscripts/*.toc
+manuscripts/.DS_Store
+manuscripts/~$*
+
+# Editor lock files
+.~lock.*
+
+# -----------------------------------------------------------------------------
+# Editors and IDEs
+# -----------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.netrwhist
