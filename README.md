@@ -57,13 +57,69 @@ External resources NOT in this repo (you supply these):
 - **NCBI taxonomy** at `~/.taxonkit/{names,nodes,delnodes,merged}.dmp` (from the NCBI FTP taxdump)
 - **Conda env `MURI`** with: `r-base=4.4 r-tidyverse r-digest r-seqinr r-here r-reticulate r-sys bioconductor-dada2 bioconductor-shortread blast taxonkit csvtk`
 
+## Setup
+
+One-time, per machine.
+
+### 1. Create the `MURI` conda environment
+
+```bash
+conda create -n MURI -c conda-forge -c bioconda \
+  r-base=4.4 r-tidyverse r-digest r-seqinr r-here r-reticulate r-sys \
+  bioconductor-dada2 bioconductor-shortread \
+  blast taxonkit csvtk
+
+conda activate MURI
+```
+
+Swap `conda` for `mamba` if you have it — the solver is much faster.
+
+### 2. NCBI taxonomy data for `taxonkit`
+
+```bash
+mkdir -p ~/.taxonkit
+cd ~/.taxonkit
+curl -O https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz
+tar -xzf taxdump.tar.gz
+rm taxdump.tar.gz
+```
+
+You should now have `names.dmp`, `nodes.dmp`, `delnodes.dmp`, and `merged.dmp` in `~/.taxonkit/`.
+
+### 3. Build the BLAST DB
+
+The pipeline expects a custom DB at `PIPELINE_ROOT/vert_mito_blastdb/vertebrate_mito_blast.{nhr,nin,nsq,...}`. Activate the env first so `makeblastdb` is on `$PATH`.
+
+```bash
+conda activate MURI
+mkdir -p "$PIPELINE_ROOT/vert_mito_blastdb"
+cd "$PIPELINE_ROOT/vert_mito_blastdb"
+
+# Build from a vertebrate-mito FASTA you've already curated.
+# -parse_seqids is required for the BLAST template to extract
+# staxids / sscinames / scomnames during searches.
+makeblastdb \
+  -in /path/to/your/vertebrate_mito_seqs.fasta \
+  -dbtype nucl \
+  -parse_seqids \
+  -out vertebrate_mito_blast \
+  -title "Vertebrate mitochondrial reference"
+
+# So that sscinames / scomnames populate, fetch NCBI's BLAST taxdb
+# files into the same directory:
+curl -O https://ftp.ncbi.nlm.nih.gov/blast/db/taxdb.tar.gz
+tar -xzf taxdb.tar.gz
+rm taxdb.tar.gz
+```
+
+If your FASTA doesn't have NCBI accessions, you'll also need a `taxid_map.txt` (two columns: `accession<TAB>taxid`) and pass it via `-taxid_map taxid_map.txt` so each sequence is associated with the right NCBI taxon.
+
 ## Quick start
 
-1. Install the `MURI` conda env (package list above).
-2. Download the NCBI taxdump to `~/.taxonkit/`.
-3. Build (or symlink) your BLAST DB at `PIPELINE_ROOT/vert_mito_blastdb/`.
-4. Edit the **CONFIG** block at the top of `scripts/MURI_metabarcoding_pipeline_v.8.R`. The variables you'll touch per project are clearly grouped (CENTRAL paths, PER-PROJECT paths, hash DB knobs, etc.).
-5. From R:
+After setup is done:
+
+1. Edit the **CONFIG** block at the top of `scripts/MURI_metabarcoding_pipeline_v.8.R`. The variables you'll touch per project are clearly grouped (CENTRAL paths, PER-PROJECT paths, hash DB knobs, etc.).
+2. From R:
    ```r
    source("scripts/MURI_metabarcoding_pipeline_v.8.R")
    ```
