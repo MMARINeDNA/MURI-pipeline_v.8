@@ -1,5 +1,5 @@
 ##############################################################################
-##                  Kelly Lab Metabarcoding Pipeline -- v7.0                 ##
+##                  Kelly Lab Metabarcoding Pipeline -- v8.0                 ##
 ##                  Stage-and-run model with self-archiving                  ##
 ##############################################################################
 ## Two-mode design:                                                          ##
@@ -45,7 +45,7 @@ suppressMessages({
 
 PIPELINE_ROOT <- "/Users/Eldridge/Desktop/z.Scripps_Postdoc_work/MURI_pipeline"
 SCRIPTS_DIR   <- file.path(PIPELINE_ROOT, "scripts")
-HASH_DB_DIR   <- "/Users/Eldridge/Desktop/z.Scripps_Postdoc_work/March26_inshore_and_Winters" #PIPELINE_ROOT  # canonical MV1_database.csv lives here
+HASH_DB_DIR   <- file.path(PIPELINE_ROOT, "hash_db")  # canonical <PRIMER>_database.csv lives here
 
 # BLAST DB paths -- the value is the prefix passed to blastn -db, i.e. the
 # path up to but not including the .nhr/.nin/.nsq extensions. Set the one
@@ -87,7 +87,24 @@ SAMPLE_NAME_PATTERN <- "_R[12](\\.|_).*$"
 # TRUE  = stage only, then exit; you can inspect/edit the archive before running
 STAGE_ONLY    <- FALSE
 
+# --- Hash database: which canonical to load ----------------------------------
+# By default the canonical filename is <PRIMER>_database.csv (i.e. the file
+# named after PRIMERNAME). Set HASH_DB_NAME to the basename of an alternate
+# DB in HASH_DB_DIR when you want to load a curated/regional build instead
+# (e.g. a Washington+California DB for MV1). NULL or "" = use the default.
+HASH_DB_NAME            <- "MV1_database_WA_and_CA.csv"  # NULL = use default <PRIMER>_database.csv
+
+# --- Hash database use -------------------------------------------------------
+# Whether to load the canonical hash DB and skip BLAST for hashes already
+# annotated. Off by default so each run is self-contained unless you
+# explicitly opt in.
+# FALSE = ignore any canonical DB; BLAST every ASV from scratch
+# TRUE  = try to load the canonical; if missing, fall through to fresh BLAST
+USE_HASHDB              <- FALSE
+
 # --- Hash database carry-forward ---------------------------------------------
+# Independent of USE_HASHDB: a USE_HASHDB=FALSE + PROMOTE=TRUE run is the
+# normal way to seed/refresh the canonical from a known-clean run.
 # FALSE = safe: write merged DB tagged with RUN_NAME, leave canonical alone
 # TRUE  = promote: also overwrite canonical so next run picks it up
 PROMOTE_DB_TO_CANONICAL <- FALSE
@@ -241,15 +258,29 @@ if (!.IS_STAGED) {
 
   # Optional files: warn but do not fail
   .optional_files <- list(
-    `Negative taxids` = NEGATIVE_TAXIDS_FILE,
-    `Canonical hash DB` = file.path(HASH_DB_DIR,"MV1_database_March2026seqrun.csv")
-                                    #sprintf("%s_database.csv", PRIMERNAME))
+    `Negative taxids` = NEGATIVE_TAXIDS_FILE
   )
   for (nm in names(.optional_files)) {
     p <- .optional_files[[nm]]
     if (!is.null(p) && nzchar(p) && !file.exists(p)) {
       message(sprintf("Note: %s not found (this may be expected on a first run): %s",
                       nm, p))
+    }
+  }
+
+  # Canonical hash DB: when USE_HASHDB = TRUE we look for the canonical, but
+  # missing is not fatal -- we just note it and the run falls through to a
+  # fresh BLAST. The per-run hash DB is written out either way.
+  if (isTRUE(USE_HASHDB)) {
+    .canonical_basename <- if (!is.null(HASH_DB_NAME) && nzchar(HASH_DB_NAME)) {
+      HASH_DB_NAME
+    } else {
+      sprintf("%s_database.csv", PRIMERNAME)
+    }
+    .canonical_hashdb <- file.path(HASH_DB_DIR, .canonical_basename)
+    if (!file.exists(.canonical_hashdb)) {
+      message(sprintf("Note: USE_HASHDB = TRUE but canonical DB not found at:\n  %s\n  Falling through to fresh BLAST; the per-run hash DB will still be written.",
+                      .canonical_hashdb))
     }
   }
 
@@ -385,6 +416,12 @@ if (!.IS_STAGED) {
     sprintf("PROJECT_ROOT:  %s", PROJECT_ROOT),
     sprintf("TRIMMED_DIR:   %s", TRIMMED_DIR),
     sprintf("HASH_DB_DIR:   %s", HASH_DB_DIR),
+    sprintf("HASH_DB_NAME:  %s",
+            if (is.null(HASH_DB_NAME) || !nzchar(HASH_DB_NAME))
+              sprintf("(default: %s_database.csv)", PRIMERNAME)
+            else HASH_DB_NAME),
+    sprintf("USE_HASHDB:    %s", USE_HASHDB),
+    sprintf("PROMOTE_DB:    %s", PROMOTE_DB_TO_CANONICAL),
     sprintf("Source file:   %s", .this_file),
     "",
     "Archived files:",
@@ -437,9 +474,26 @@ HAPLOTYPE_CSV    <- out("haplotype_table",    "csv")
 SEQS_TO_BLAST    <- file.path(OUTPUT_DIR, "seqs_to_annotate.fasta")
 BLAST_OUTPUT     <- file.path(OUTPUT_DIR, "new_annotations.txt")
 
-HASH_DB_CANONICAL <- file.path(HASH_DB_DIR, sprintf("%s_database.csv", PRIMERNAME))
+HASH_DB_CANONICAL <- file.path(
+  HASH_DB_DIR,
+  if (!is.null(HASH_DB_NAME) && nzchar(HASH_DB_NAME)) {
+    HASH_DB_NAME
+  } else {
+    sprintf("%s_database.csv", PRIMERNAME)
+  }
+)
 HASH_DB_OUT       <- file.path(HASH_DB_DIR, sprintf("%s_database_%s.csv",
                                                    PRIMERNAME, RUN_NAME))
+
+# Effective hash DB state for this run. If USE_HASHDB = TRUE but the
+# canonical isn't there, fall through to fresh BLAST (per-run hash DB is
+# still written). Pre-flight already noted this; mirror the message here
+# in case run mode was sourced directly without going through stage mode.
+if (isTRUE(USE_HASHDB) && !file.exists(HASH_DB_CANONICAL)) {
+  message(sprintf("Note: USE_HASHDB = TRUE but canonical not found at:\n  %s\n  Falling through to fresh BLAST.",
+                  HASH_DB_CANONICAL))
+}
+.use_db <- isTRUE(USE_HASHDB) && file.exists(HASH_DB_CANONICAL)
 
 # Local archived copies sourced from the archive itself
 LCA_FUNCTION_FILE <- file.path(SCRIPT_ARCHIVE_DIR, "LCA_function_5.0.R")
@@ -456,7 +510,7 @@ stopifnot("BLAST template not found in archive" = file.exists(BLAST_SCRIPT))
 # code resolve to this run's results location (rather than the central
 # pipeline root, which would mix runs together).
 setwd(PROJECT_ROOT)
-for (d in c(FILTERED_DIR, OUTPUT_DIR, TMP_DIR)) {
+for (d in c(FILTERED_DIR, OUTPUT_DIR, TMP_DIR, HASH_DB_DIR)) {
   dir.create(d, showWarnings = FALSE, recursive = TRUE)
 }
 
@@ -770,7 +824,7 @@ write_csv(current_asv, ASV_TABLE_CSV)
 # Annotation: write seqs to BLAST (only new hashes if canonical DB exists)
 # =============================================================================
 
-if (file.exists(HASH_DB_CANONICAL)) {
+if (.use_db) {
   db <- read.csv(HASH_DB_CANONICAL, row.names = 1)
   notseen <- which(!conv_table$Hash %in% db$Hash)
   message(sprintf("Hash DB found: %d/%d hashes already annotated; BLASTing %d new.",
@@ -781,7 +835,7 @@ if (file.exists(HASH_DB_CANONICAL)) {
               names     = as.list(conv_table$Hash[notseen]),
               file.out  = SEQS_TO_BLAST)
 } else {
-  message("No canonical hash DB found; BLASTing everything.")
+  message("USE_HASHDB = FALSE (or no canonical DB); BLASTing every ASV.")
   write.fasta(sequences = as.list(conv_table$Sequence),
               names     = as.list(conv_table$Hash),
               file.out  = SEQS_TO_BLAST)
@@ -812,16 +866,16 @@ if (.blast_status != 0) {
 .blast_empty <- !file.exists(BLAST_OUTPUT) || file.size(BLAST_OUTPUT) == 0L
 
 if (.blast_empty) {
-  if (file.exists(HASH_DB_CANONICAL)) {
+  if (.use_db) {
     message("BLAST output empty (no new hashes annotated). Using existing canonical DB.")
     db <- read.csv(HASH_DB_CANONICAL, row.names = 1)
   } else {
-    stop("BLAST output is empty AND no canonical hash DB exists. ",
+    stop("BLAST output is empty and USE_HASHDB = FALSE. ",
          "Without either, no taxonomy can be assigned. ",
          "Check the BLAST template/log for why BLAST didn't produce output.",
          call. = FALSE)
   }
-} else if (file.exists(HASH_DB_CANONICAL)) {
+} else if (.use_db) {
   LCA(BLASTOUTPUT = BLAST_OUTPUT,
       FASTA       = SEQS_TO_BLAST,
       DB_PATH_IN  = HASH_DB_CANONICAL,
