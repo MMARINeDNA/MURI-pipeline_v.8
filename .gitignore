@@ -40,6 +40,7 @@ secrets/
 # a README, not in Git.
 data/raw/
 data/external/
+vert_mito_blastdb/*
 
 # Intermediate files from pipelines (regenerable)
 data/processed/*.rds
