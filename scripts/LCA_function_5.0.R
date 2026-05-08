@@ -1,9 +1,4 @@
-# LCA function v5.1
-# Changes from v5.0:
-#   - No hardcoded default paths to old runs
-#   - TAXONKIT path passed in (was relying on a global)
-#   - TMP_DIR passed in (was using here("tmp") regardless of project)
-#   - Required args have no defaults; optional args default to NULL
+# LCA function v5.0
 
 LCA <- function(
     BLASTOUTPUT,                     # tabular blast output (fmt 6, see pipeline)
