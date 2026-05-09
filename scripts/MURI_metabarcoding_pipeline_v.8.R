@@ -43,7 +43,7 @@ suppressMessages({
 
 # --- CENTRAL paths (rarely change) -------------------------------------------
 
-PIPELINE_ROOT <- "/Users/Eldridge/Desktop/z.Scripps_Postdoc_work/MURI_pipeline"
+PIPELINE_ROOT <- "/Users/Eldridge/Desktop/z.Scripps_Postdoc_work/MURI-pipeline_v.8"
 SCRIPTS_DIR   <- file.path(PIPELINE_ROOT, "scripts")
 HASH_DB_DIR   <- file.path(PIPELINE_ROOT, "hash_db")  # canonical <PRIMER>_database.csv lives here
 
@@ -59,10 +59,10 @@ NEGATIVE_TAXIDS_FILE <- file.path(PIPELINE_ROOT, "MURI_taxids_to_exclude.txt")
 
 # --- PER-PROJECT paths (edit per project / subset) ---------------------------
 
-PROJECT_ROOT  <- "/Users/Eldridge/Desktop/z.Scripps_Postdoc_work/March26_inshore_and_Winters/results_run2_RL2501"
-TRIMMED_DIR   <- "/Users/Eldridge/Desktop/z.Scripps_Postdoc_work/March26_inshore_and_Winters/01.Cleaned_trimmed/run2_RL2501"
+PROJECT_ROOT  <- "/Users/Eldridge/Desktop/z.Scripps_Postdoc_work/March26_inshore_and_Winters/results_run1_RL2601"
+TRIMMED_DIR   <- "/Users/Eldridge/Desktop/z.Scripps_Postdoc_work/March26_inshore_and_Winters/01.Cleaned_trimmed/run1_RL2601"
 
-RUN_NAME      <- "run2_RL2501"
+RUN_NAME      <- "GGBC2604_RL2601"
 PRIMERNAME    <- "MV1"
 BLASTSCOPE    <- "vertebrate"   # "vertebrate" or "eukaryote"
 
@@ -713,8 +713,12 @@ if (length(seqtabs_per_run) == 0) {
 } else {
   message(sprintf("\nMerging %d per-run sequence tables...",
                   length(seqtabs_per_run)))
-  seqtab <- do.call(mergeSequenceTables,
-                    c(seqtabs_per_run, list(repeats = "error")))
+  # mergeSequenceTables expects either positional `table1`/`table2` or a list
+  # via `tables=`. Passing seqtabs_per_run via do.call splatted the named list
+  # entries (run1_RL2501, run2_SR2507, ...) as NAMED args, which dada2 doesn't
+  # recognize. Use `tables=` explicitly with an unnamed list so dada2 gets it.
+  seqtab <- mergeSequenceTables(tables = unname(seqtabs_per_run),
+                                repeats = "error")
 }
 
 # Cross-run chimera removal on the combined table
