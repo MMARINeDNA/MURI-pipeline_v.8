@@ -470,6 +470,7 @@ TAXON_TABLE_CSV  <- out("taxon_table",        "csv")
 TAXON_HASH_CSV   <- out("taxon_table_hashes", "csv")
 TAXON_WIDE_CSV   <- out("taxon_table_wide",   "csv")
 HAPLOTYPE_CSV    <- out("haplotype_table",    "csv")
+HASH_WIDE_CSV    <- out("hash_table_wide",     "csv")
 
 SEQS_TO_BLAST    <- file.path(OUTPUT_DIR, "seqs_to_annotate.fasta")
 BLAST_OUTPUT     <- file.path(OUTPUT_DIR, "new_annotations.txt")
@@ -966,6 +967,29 @@ merged_data %>%
   pivot_wider(id_cols = c(BestTaxon_Haplotype, Class),
               names_from = Sample_name, values_from = nReads, values_fill = 0) %>%
   write_csv(HAPLOTYPE_CSV)
+
+# Hash-level wide table: one row per Hash carrying its taxonomy/identity
+# metadata, with one column per sample holding that hash's read count in that
+# sample (0 if absent). BestTaxon_Haplotype, BestTaxon, Sequence and
+# PercentIdentity (Max_pident from the hash DB) are hash-level attributes, so
+# grouping by them alongside Hash is safe. Two versions are written: one with
+# all ASVs (matches the all-reads TAXON_WIDE_CSV) and one restricted to
+# in-range ASVs (matches TAXON_WIDE_INRANGE_CSV).
+HASH_WIDE_INRANGE_CSV <- out("hash_table_wide_in_range", "csv")
+.write_hash_wide <- function(data, path) {
+  data %>%
+    rename(PercentIdentity = Max_pident) %>%
+    group_by(Hash, BestTaxon_Haplotype, PercentIdentity, Sequence, BestTaxon,
+             Sample_name) %>%
+    summarise(nReads = sum(nReads, na.rm = TRUE), .groups = "drop") %>%
+    pivot_wider(id_cols = c(Hash, BestTaxon_Haplotype, PercentIdentity,
+                            Sequence, BestTaxon),
+                names_from = Sample_name, values_from = nReads, values_fill = 0) %>%
+    write_csv(path)
+}
+.write_hash_wide(merged_data, HASH_WIDE_CSV)
+.write_hash_wide(merged_data %>% filter(LengthFlag == "in_range"),
+                 HASH_WIDE_INRANGE_CSV)
 
 message("Pipeline complete. Outputs in: ", OUTPUT_DIR)
 message("Run archive:                    ", SCRIPT_ARCHIVE_DIR)
