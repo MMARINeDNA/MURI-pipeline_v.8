@@ -175,12 +175,14 @@ In `<PROJECT_ROOT>/output/`, named `<RUN_NAME>_<PRIMER>_<kind>.csv`:
 | `ASV_table.csv` | ASV × sample read counts (with hash, sequence, length flag) |
 | `taxon_table.csv` | Collapsed to `BestTaxon` per sample |
 | `taxon_table_hashes.csv` | Same, rows keyed by hash (haplotype-resolved) |
-| `taxon_table_wide.csv` | Wide-format taxa × samples |
+| `taxon_table_wide.csv` | Wide-format taxa × samples (all ASVs) |
+| `taxon_table_wide_in_range.csv` | Same as above, restricted to in-range ASVs |
 | `haplotype_table.csv` | Haplotype-numbered counts |
 | `hash_table_wide.csv` | Wide-format hashes × samples (cols: `Hash`, `BestTaxon_Haplotype`, `PercentIdentity`, `Sequence`, `BestTaxon`, then one read-count column per sample) |
 | `hash_table_wide_in_range.csv` | Same as above, restricted to in-range ASVs |
 | `tracking_reads.csv` | Per-sample read counts at each pipeline step |
 | `filtered_out_asv.csv` | ASVs dropped by length filter (primer dimers, off-target, etc.) |
+| `length_flag_summary.csv` | Per-`LengthFlag` taxon summary (read/hash counts, length range) — diagnostic for out-of-range ASVs |
 | `hash_key.csv` / `.fasta` | Hash ↔ sequence mapping |
 | `seqs_to_annotate.fasta` / `new_annotations.txt` | BLAST input/output for this run |
 
