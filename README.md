@@ -124,7 +124,7 @@ After setup is done:
    source("scripts/MURI_metabarcoding_pipeline_v.8.R")
    ```
 
-## Stage-and-run model
+## Stage-and-run archived scripts for publication
 
 When sourced from `SCRIPTS_DIR`, the pipeline copies itself + the LCA function + `primer.data.csv` + the BLAST template into `<PROJECT_ROOT>/script_archive/<RUN_NAME>_<timestamp>/`, rewrites I/O path lines in the archived BLAST template, and then sources the archived copy of itself to do the work. **You only ever edit the live file in `scripts/`.** The archive is a frozen record of what code ran for each project.
 
@@ -196,4 +196,4 @@ The pipeline validates everything before staging and lists ALL problems together
 - Required files: LCA function, primer CSV, BLAST template.
 - BLAST DB exists at the configured prefix.
 - `TRIMMED_DIR` contains `_R1` files (top-level or in subdirs).
-- (Soft note, not a failure) When `USE_HASHDB <- TRUE`, whether the canonical hash DB is present.
+- When `USE_HASHDB <- TRUE`, if the canonical hash DB is not present, you'll receive a warning, not an error, and a new hashdb will be created.
