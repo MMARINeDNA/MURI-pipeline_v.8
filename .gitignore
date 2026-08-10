@@ -10,7 +10,7 @@
 CLAUDE.local.md
 .claude/settings.local.json
 .claude/projects/
-.claude
+.claude/
 
 # -----------------------------------------------------------------------------
 # macOS
