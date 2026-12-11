@@ -722,6 +722,51 @@ if (length(seqtabs_per_run) == 0) {
                                 repeats = "error")
 }
 
+# --- Diagnostic: ASV length distribution (pre-chimera, pre-length-filter) ----
+# Histogram of ASV sizes on the merged table, with the primer's in-range
+# amplicon window shaded. Written BEFORE any length-based removal so the full
+# size distribution -- including out-of-range primer dimers / off-target -- is
+# visible for deciding/justifying the length window. Diagnostic only: a failure
+# here must warn, not abort the run.
+LENGTH_HIST_PDF <- out("length_histogram", "pdf")
+tryCatch({
+  .len_tbl <- tibble(
+    Length = nchar(colnames(seqtab)),
+    Reads  = as.numeric(colSums(seqtab))
+  ) %>%
+    mutate(Flag = if_else(Length >= MIN_AMPLICON_LENGTH &
+                            Length <= MAX_AMPLICON_LENGTH,
+                          "in range", "out of range")) %>%
+    group_by(Length, Flag) %>%
+    summarise(ASVs = dplyr::n(), Reads = sum(Reads), .groups = "drop") %>%
+    pivot_longer(c(ASVs, Reads), names_to = "Metric", values_to = "Count")
+
+  # Wong colorblind-safe palette (umbrella convention)
+  .wong <- c("in range" = "#0072B2", "out of range" = "#D55E00")
+  .p <- ggplot(.len_tbl, aes(Length, Count, fill = Flag)) +
+    annotate("rect", xmin = MIN_AMPLICON_LENGTH, xmax = MAX_AMPLICON_LENGTH,
+             ymin = 0, ymax = Inf, fill = "#0072B2", alpha = 0.08) +
+    geom_col(width = 1) +
+    geom_vline(xintercept = c(MIN_AMPLICON_LENGTH, MAX_AMPLICON_LENGTH),
+               linetype = "dashed", colour = "grey40") +
+    facet_wrap(~ Metric, ncol = 1, scales = "free_y") +
+    scale_fill_manual(values = .wong, name = NULL) +
+    labs(
+      title = sprintf("%s %s -- ASV length distribution", RUN_NAME, PRIMERNAME),
+      subtitle = sprintf("In-range window %d-%d bp (shaded); pre-chimera, pre-length-filter",
+                         MIN_AMPLICON_LENGTH, MAX_AMPLICON_LENGTH),
+      x = "ASV length (bp)", y = "Count"
+    ) +
+    theme_bw() +
+    theme(legend.position = "top")
+
+  ggsave(LENGTH_HIST_PDF, .p, device = cairo_pdf, width = 8, height = 6)
+  message("Wrote ASV length histogram: ", LENGTH_HIST_PDF)
+}, error = function(e) {
+  warning(sprintf("Length-distribution histogram failed (non-fatal): %s",
+                  conditionMessage(e)), call. = FALSE)
+})
+
 # Cross-run chimera removal on the combined table
 message("Removing bimeras across the full merged table...")
 seqtab.nochim <- removeBimeraDenovo(seqtab, method = "consensus",
