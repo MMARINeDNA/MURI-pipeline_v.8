@@ -540,8 +540,9 @@ OVERLAP             <- .p$overlap
 # =============================================================================
 # Per-run processing: each sequencing run gets its own filtered fastqs, its
 # own error model, and its own seqtab. Cross-run merging happens at the end
-# via mergeSequenceTables(). Chimera removal is done AFTER merging so cross-
-# run chimeras get caught.
+# via mergeSequenceTables(). Out-of-range ASVs are then dropped by length, and
+# chimera removal runs on the merged in-range table (so cross-run chimeras are
+# still caught). Only in-range, non-chimeric ASVs go on to BLAST.
 #
 # Auto-detection: if TRIMMED_DIR contains fastq files directly, treat as a
 # single run. If it contains subdirectories (and no top-level fastqs), each
@@ -767,42 +768,41 @@ tryCatch({
                   conditionMessage(e)), call. = FALSE)
 })
 
-# Cross-run chimera removal on the combined table
-message("Removing bimeras across the full merged table...")
-seqtab.nochim <- removeBimeraDenovo(seqtab, method = "consensus",
-                                    multithread = .threads, verbose = TRUE)
-freq.nochim <- sum(seqtab.nochim) / sum(seqtab)
+# --- Length filtering BEFORE chimera removal ---
+# Drop out-of-range ASVs (primer dimers, off-target) up front: they are
+# numerous but carry few reads, and removing them keeps both chimera detection
+# and BLAST focused on real in-range amplicons. The histogram above shows the
+# full pre-filter size distribution. Filtering the merged table is equivalent
+# to filtering each per-run table (length is a per-sequence property). A
+# diagnostic CSV of what was dropped is still written (counts per sample).
+asv_lengths      <- nchar(colnames(seqtab))
+in_range_idx     <- which(asv_lengths >= MIN_AMPLICON_LENGTH &
+                          asv_lengths <= MAX_AMPLICON_LENGTH)
+out_of_range_idx <- setdiff(seq_len(ncol(seqtab)), in_range_idx)
 
-# --- Two-tier length filtering ---
-# Instead of dropping out-of-range ASVs, flag them and let them through to BLAST.
-# Out-of-range ASVs often turn out to be primer dimers, chimeras, or off-target
-# hits; identifying *what* they are is more useful than throwing them away.
-# A diagnostic CSV is still written so out-of-range stuff is easy to find.
-asv_lengths <- nchar(colnames(seqtab.nochim))
-length_flags <- case_when(
-  asv_lengths < MIN_AMPLICON_LENGTH ~ "too_short",
-  asv_lengths > MAX_AMPLICON_LENGTH ~ "too_long",
-  TRUE                              ~ "in_range"
-)
-length_flag_table <- tibble(
-  Sequence    = colnames(seqtab.nochim),
-  Length      = asv_lengths,
-  LengthFlag  = length_flags
-)
-
-# Diagnostic: out-of-range ASVs by sample (kept as CSV for backward compat /
-# quick inspection). Counts only -- the actual sequences are in the main
-# outputs below, with the LengthFlag column to identify them.
-out_of_range_idx <- which(length_flags != "in_range")
 if (length(out_of_range_idx) > 0) {
-  filteredout.seqtab.nochim <- seqtab.nochim[, out_of_range_idx, drop = FALSE]
-  write.csv(filteredout.seqtab.nochim, FILTERED_OUT_CSV)
+  write.csv(seqtab[, out_of_range_idx, drop = FALSE], FILTERED_OUT_CSV)
 } else {
-  # write empty stub so downstream tooling that expects this file doesn't break
+  # empty stub so downstream tooling that expects this file doesn't break
   write.csv(data.frame(), FILTERED_OUT_CSV)
 }
+message(sprintf("Length filter: kept %d in-range ASVs (%d-%d bp), dropped %d out-of-range.",
+                length(in_range_idx), MIN_AMPLICON_LENGTH, MAX_AMPLICON_LENGTH,
+                length(out_of_range_idx)))
 
-# Everything goes forward, in_range and out_of_range alike
+seqtab.inrange <- seqtab[, in_range_idx, drop = FALSE]
+if (ncol(seqtab.inrange) == 0) {
+  stop(sprintf("No in-range ASVs after length filtering (%d-%d bp); nothing to BLAST. ",
+               MIN_AMPLICON_LENGTH, MAX_AMPLICON_LENGTH),
+       "Check MIN/MAX_AMPLICON_LENGTH for this primer.", call. = FALSE)
+}
+
+# Chimera removal on the in-range table (cross-run, so cross-run chimeras are caught)
+message("Removing bimeras across the in-range merged table...")
+seqtab.nochim <- removeBimeraDenovo(seqtab.inrange, method = "consensus",
+                                    multithread = .threads, verbose = TRUE)
+freq.nochim <- sum(seqtab.nochim) / sum(seqtab.inrange)
+
 cleaned.seqtab.nochim <- seqtab.nochim
 
 # =============================================================================
@@ -862,11 +862,9 @@ current_asv <- bind_cols(sample.df %>% dplyr::select(Sample_name, Label),
   pivot_longer(cols = c(-Sample_name, -Label),
                names_to = "Sequence", values_to = "nReads") %>%
   filter(nReads > 0) %>%
-  left_join(length_flag_table, by = "Sequence") %>%
   merge(conv_table, by = "Sequence") %>%
   select(-Sequence) %>%
-  relocate(Hash, .after = Label) %>%
-  relocate(LengthFlag, Length, .after = Hash)
+  relocate(Hash, .after = Label)
 
 write_csv(current_asv, ASV_TABLE_CSV)
 
@@ -960,46 +958,20 @@ tax_table <- current_asv %>%
   group_by(Sample_name, BestTaxon, Class) %>%
   summarise(nReads = sum(nReads), .groups = "drop")
 
-# Per-hash table now carries the length flag so out-of-range ASVs can be
-# identified and either kept or filtered downstream.
+# Per-hash table, keyed by hash (haplotype-resolved via the DB join).
 tax_table_hash <- current_asv %>%
   left_join(db %>% dplyr::select(Hash, BestTaxon, Class), by = "Hash") %>%
-  group_by(Sample_name, BestTaxon, Class, Hash, LengthFlag, Length) %>%
+  group_by(Sample_name, BestTaxon, Class, Hash) %>%
   summarise(nReads = sum(nReads), .groups = "drop")
 
 write_csv(tax_table,      TAXON_TABLE_CSV)
 write_csv(tax_table_hash, TAXON_HASH_CSV)
 
-# Wide table: ALL reads (matches v6 / v7-pre-twotier behavior)
+# Wide table: taxa x samples (all ASVs are in-range by construction now)
 tax_table %>%
   pivot_wider(id_cols = c(BestTaxon, Class),
               names_from = Sample_name, values_from = nReads, values_fill = 0) %>%
   write_csv(TAXON_WIDE_CSV)
-
-# Wide table: in_range ASVs only (the conservative analysis-ready version)
-TAXON_WIDE_INRANGE_CSV <- out("taxon_table_wide_in_range", "csv")
-current_asv %>%
-  filter(LengthFlag == "in_range") %>%
-  left_join(db %>% dplyr::select(Hash, BestTaxon, Class), by = "Hash") %>%
-  group_by(Sample_name, BestTaxon, Class) %>%
-  summarise(nReads = sum(nReads), .groups = "drop") %>%
-  pivot_wider(id_cols = c(BestTaxon, Class),
-              names_from = Sample_name, values_from = nReads, values_fill = 0) %>%
-  write_csv(TAXON_WIDE_INRANGE_CSV)
-
-# Diagnostic summary: what taxa are showing up in out-of-range ASVs?
-# Useful for spotting primer dimers, off-target taxa, chimeric junk.
-LENGTHFLAG_SUMMARY_CSV <- out("length_flag_summary", "csv")
-current_asv %>%
-  left_join(db %>% dplyr::select(Hash, BestTaxon, Class), by = "Hash") %>%
-  group_by(LengthFlag, BestTaxon, Class) %>%
-  summarise(n_hashes = n_distinct(Hash),
-            n_reads  = sum(nReads),
-            min_len  = min(Length, na.rm = TRUE),
-            max_len  = max(Length, na.rm = TRUE),
-            .groups = "drop") %>%
-  arrange(LengthFlag, desc(n_reads)) %>%
-  write_csv(LENGTHFLAG_SUMMARY_CSV)
 
 # Haplotype table
 merged_data <- current_asv %>%
@@ -1017,24 +989,16 @@ merged_data %>%
 # metadata, with one column per sample holding that hash's read count in that
 # sample (0 if absent). BestTaxon_Haplotype, BestTaxon, Sequence and
 # PercentIdentity (Max_pident from the hash DB) are hash-level attributes, so
-# grouping by them alongside Hash is safe. Two versions are written: one with
-# all ASVs (matches the all-reads TAXON_WIDE_CSV) and one restricted to
-# in-range ASVs (matches TAXON_WIDE_INRANGE_CSV).
-HASH_WIDE_INRANGE_CSV <- out("hash_table_wide_in_range", "csv")
-.write_hash_wide <- function(data, path) {
-  data %>%
-    rename(PercentIdentity = Max_pident) %>%
-    group_by(Hash, BestTaxon_Haplotype, PercentIdentity, Sequence, BestTaxon,
-             Sample_name) %>%
-    summarise(nReads = sum(nReads, na.rm = TRUE), .groups = "drop") %>%
-    pivot_wider(id_cols = c(Hash, BestTaxon_Haplotype, PercentIdentity,
-                            Sequence, BestTaxon),
-                names_from = Sample_name, values_from = nReads, values_fill = 0) %>%
-    write_csv(path)
-}
-.write_hash_wide(merged_data, HASH_WIDE_CSV)
-.write_hash_wide(merged_data %>% filter(LengthFlag == "in_range"),
-                 HASH_WIDE_INRANGE_CSV)
+# grouping by them alongside Hash is safe. All ASVs here are in-range.
+merged_data %>%
+  rename(PercentIdentity = Max_pident) %>%
+  group_by(Hash, BestTaxon_Haplotype, PercentIdentity, Sequence, BestTaxon,
+           Sample_name) %>%
+  summarise(nReads = sum(nReads, na.rm = TRUE), .groups = "drop") %>%
+  pivot_wider(id_cols = c(Hash, BestTaxon_Haplotype, PercentIdentity,
+                          Sequence, BestTaxon),
+              names_from = Sample_name, values_from = nReads, values_fill = 0) %>%
+  write_csv(HASH_WIDE_CSV)
 
 message("Pipeline complete. Outputs in: ", OUTPUT_DIR)
 message("Run archive:                    ", SCRIPT_ARCHIVE_DIR)
