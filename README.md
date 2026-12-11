@@ -11,8 +11,8 @@ development used for MURI eDNA work at SIO.
 For each sequencing run under `TRIMMED_DIR`:
 
 1. `dada2` filter → learn errors → infer ASVs → merge pairs → per-run seqtab.
-2. Cross-run merge, then chimera removal.
-3. Length filter against the primer's expected amplicon range.
+2. Cross-run merge, then length histogram diagnostic.
+3. Drop out-of-range ASVs by length, then chimera removal on the in-range table.
 4. (Optional) skip BLAST for any ASV hash already in a curated hash DB.
 5. `blastn` against a local mito DB, with a taxid-exclusion list.
 6. `taxonkit lca` → kingdom..species lineage per ASV.
@@ -168,21 +168,21 @@ The hash DB is tracked in git for reproducibility. If it ever grows unwieldy, sw
 
 ## Outputs
 
-In `<PROJECT_ROOT>/output/`, named `<RUN_NAME>_<PRIMER>_<kind>.csv`:
+In `<PROJECT_ROOT>/output/`, named `<RUN_NAME>_<PRIMER>_<kind>.<ext>`. Out-of-range
+ASVs are dropped by length *before* chimera removal and BLAST, so every table
+below contains only in-range ASVs:
 
 | File | Contents |
 |---|---|
-| `ASV_table.csv` | ASV × sample read counts (with hash, sequence, length flag) |
+| `ASV_table.csv` | ASV × sample read counts (`Sample_name`, `Label`, `Hash`, `nReads`) |
 | `taxon_table.csv` | Collapsed to `BestTaxon` per sample |
 | `taxon_table_hashes.csv` | Same, rows keyed by hash (haplotype-resolved) |
-| `taxon_table_wide.csv` | Wide-format taxa × samples (all ASVs) |
-| `taxon_table_wide_in_range.csv` | Same as above, restricted to in-range ASVs |
+| `taxon_table_wide.csv` | Wide-format taxa × samples |
 | `haplotype_table.csv` | Haplotype-numbered counts |
 | `hash_table_wide.csv` | Wide-format hashes × samples (cols: `Hash`, `BestTaxon_Haplotype`, `PercentIdentity`, `Sequence`, `BestTaxon`, then one read-count column per sample) |
-| `hash_table_wide_in_range.csv` | Same as above, restricted to in-range ASVs |
 | `tracking_reads.csv` | Per-sample read counts at each pipeline step |
-| `filtered_out_asv.csv` | ASVs dropped by length filter (primer dimers, off-target, etc.) |
-| `length_flag_summary.csv` | Per-`LengthFlag` taxon summary (read/hash counts, length range) — diagnostic for out-of-range ASVs |
+| `filtered_out_asv.csv` | Out-of-range ASVs dropped by the length filter (primer dimers, off-target, etc.), counts per sample |
+| `length_histogram.pdf` | ASV length distribution (by ASV count and by reads), in-range window shaded — pre-chimera, pre-length-filter diagnostic |
 | `hash_key.csv` / `.fasta` | Hash ↔ sequence mapping |
 | `seqs_to_annotate.fasta` / `new_annotations.txt` | BLAST input/output for this run |
 
